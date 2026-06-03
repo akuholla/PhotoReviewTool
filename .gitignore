@@ -1,0 +1,22 @@
+# Rust / Tauri build artifacts
+src-tauri/target/
+
+# Node
+node_modules/
+
+# Tauri generated files (auto-regenerated on build)
+src-tauri/gen/
+
+# macOS
+.DS_Store
+**/.DS_Store
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Env
+.env
+.env.local

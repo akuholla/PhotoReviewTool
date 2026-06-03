@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Photo Review Tool</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #1a1a1a;
+    --sidebar-bg: #111;
+    --panel-bg: #222;
+    --border: #333;
+    --text: #e0e0e0;
+    --text-muted: #888;
+    --accent: #4a9eff;
+    --accent-hover: #6ab4ff;
+    --danger: #e05555;
+    --danger-hover: #f07070;
+    --marked: #f0b429;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* ── Topbar ── */
+  #topbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    background: var(--sidebar-bg);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  #topbar h1 { font-size: 15px; font-weight: 600; letter-spacing: .5px; color: var(--accent); }
+  .spacer { flex: 1; }
+
+  .btn {
+    padding: 6px 14px; border-radius: 6px; border: none;
+    cursor: pointer; font-size: 13px; font-weight: 500;
+    transition: background .15s, opacity .15s;
+  }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-danger { background: var(--danger); color: #fff; }
+  .btn-danger:hover:not(:disabled) { background: var(--danger-hover); }
+  .btn-ghost { background: transparent; color: var(--text-muted); border: 1px solid var(--border); }
+  .btn-ghost:hover:not(:disabled) { color: var(--text); border-color: #555; }
+
+  #marked-count { font-size: 13px; color: var(--marked); font-weight: 600; display: none; }
+
+  .view-toggle { display: flex; gap: 4px; }
+  .view-toggle button {
+    padding: 5px 10px; border-radius: 5px; border: 1px solid var(--border);
+    background: transparent; color: var(--text-muted); cursor: pointer;
+    font-size: 13px; transition: all .15s;
+  }
+  .view-toggle button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  /* ── Layout ── */
+  #layout { display: flex; flex: 1; overflow: hidden; }
+
+  /* ── Sidebar ── */
+  #sidebar {
+    width: 240px; min-width: 140px; max-width: 480px;
+    background: var(--sidebar-bg);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; overflow: hidden; flex-shrink: 0;
+  }
+  #sidebar-header {
+    padding: 10px 12px; font-size: 11px; font-weight: 600;
+    letter-spacing: .8px; text-transform: uppercase; color: var(--text-muted);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  #folder-btn {
+    padding: 3px 8px; font-size: 11px; border-radius: 4px;
+    border: 1px solid var(--accent); background: transparent;
+    color: var(--accent); cursor: pointer; transition: all .15s;
+  }
+  #folder-btn:hover { background: var(--accent); color: #fff; }
+  #tree { flex: 1; overflow-y: auto; padding: 6px 0; }
+  #tree::-webkit-scrollbar { width: 4px; }
+  #tree::-webkit-scrollbar-thumb { background: #444; border-radius: 2px; }
+
+  .tree-item {
+    display: flex; align-items: center; gap: 6px;
+    padding: 5px 12px; cursor: pointer; font-size: 13px;
+    color: var(--text-muted); border-left: 2px solid transparent;
+    transition: all .1s; white-space: nowrap;
+  }
+  .tree-item:hover { background: rgba(255,255,255,.04); color: var(--text); }
+  .tree-item.active { color: var(--accent); border-left-color: var(--accent); background: rgba(74,158,255,.07); }
+  .tree-item .icon { font-size: 12px; flex-shrink: 0; }
+  .tree-item .label { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  .tree-item .count { font-size: 11px; color: var(--text-muted); flex-shrink: 0; }
+  .tree-indent { padding-left: calc(12px + var(--depth, 0) * 14px); }
+
+  /* ── Resizer ── */
+  #sidebar-resizer {
+    width: 5px; cursor: col-resize; background: transparent;
+    flex-shrink: 0; transition: background .15s;
+  }
+  #sidebar-resizer:hover, #sidebar-resizer.dragging { background: var(--accent); }
+
+  /* ── Main ── */
+  #main { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+
+  #path-bar {
+    padding: 8px 16px; font-size: 12px; color: var(--text-muted);
+    background: var(--panel-bg); border-bottom: 1px solid var(--border);
+    flex-shrink: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  /* ── Empty ── */
+  #empty {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 16px; color: var(--text-muted);
+  }
+  #empty .big-icon { font-size: 64px; }
+  #empty p { font-size: 15px; }
+
+  /* ── Grid (virtual scroll) ── */
+  #grid-view { flex: 1; overflow-y: auto; display: none; position: relative; }
+  #grid-view::-webkit-scrollbar { width: 6px; }
+  #grid-view::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
+  #grid-spacer { width: 100%; }  /* sets total scroll height */
+  #grid-canvas { position: absolute; top: 0; left: 0; width: 100%; padding: 16px; }
+
+  /* Grid items */
+  .thumb-card {
+    position: absolute;
+    border-radius: 8px; overflow: hidden;
+    border: 2px solid transparent;
+    cursor: pointer; background: var(--panel-bg);
+    transition: border-color .15s;
+  }
+  .thumb-card:hover { border-color: #555; }
+  .thumb-card.marked { border-color: var(--marked); }
+  .thumb-card img {
+    width: 100%; height: 100%; object-fit: cover; display: block;
+    background: var(--panel-bg); transition: opacity .2s;
+  }
+  .thumb-card .thumb-spinner {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    pointer-events: none;
+  }
+  .thumb-card.loaded .thumb-spinner { display: none; }
+  .thumb-card .mark-btn {
+    position: absolute; top: 5px; left: 5px;
+    width: 22px; height: 22px; border-radius: 50%;
+    background: rgba(0,0,0,.55); border: 2px solid rgba(255,255,255,.25);
+    color: transparent; cursor: pointer; font-size: 11px;
+    display: flex; align-items: center; justify-content: center;
+    transition: all .15s; opacity: 0;
+  }
+  .thumb-card:hover .mark-btn { opacity: 1; }
+  .thumb-card.marked .mark-btn { opacity: 1; background: var(--marked); border-color: var(--marked); color: #000; }
+  .thumb-card .mark-badge { display: none; }
+  .heic-badge {
+    position: absolute; bottom: 5px; right: 5px;
+    font-size: 9px; font-weight: 700; background: rgba(0,0,0,.6);
+    color: #aaa; padding: 1px 5px; border-radius: 3px;
+  }
+
+  /* ── Big View ── */
+  #big-view { flex: 1; display: none; flex-direction: column; overflow: hidden; }
+  #big-photo-area {
+    flex: 1; position: relative; display: flex;
+    align-items: center; justify-content: center; background: #0d0d0d; overflow: hidden;
+  }
+  #big-img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 4px; transition: opacity .2s; }
+  #big-nav {
+    position: absolute; top: 50%; transform: translateY(-50%);
+    width: 100%; display: flex; justify-content: space-between;
+    padding: 0 12px; pointer-events: none;
+  }
+  .nav-arrow {
+    width: 40px; height: 40px; border-radius: 50%;
+    background: rgba(0,0,0,.6); border: 1px solid rgba(255,255,255,.15);
+    color: #fff; font-size: 18px; cursor: pointer; pointer-events: all;
+    display: flex; align-items: center; justify-content: center; transition: background .15s;
+  }
+  .nav-arrow:hover { background: rgba(0,0,0,.85); }
+  #big-mark-btn {
+    position: absolute; top: 12px; right: 12px;
+    padding: 6px 14px; border-radius: 20px; border: none;
+    font-size: 13px; font-weight: 600; cursor: pointer; transition: all .15s;
+  }
+  #big-mark-btn.unmarked { background: rgba(0,0,0,.6); color: var(--text); border: 1px solid rgba(255,255,255,.2); }
+  #big-mark-btn.unmarked:hover { background: rgba(240,180,41,.2); border-color: var(--marked); color: var(--marked); }
+  #big-mark-btn.is-marked { background: var(--marked); color: #000; }
+  #big-filename {
+    position: absolute; top: 12px; left: 12px; font-size: 13px;
+    color: rgba(255,255,255,.7); background: rgba(0,0,0,.5);
+    padding: 4px 10px; border-radius: 4px;
+    max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  #big-spinner {
+    position: absolute; display: none;
+  }
+  #big-spinner .spinner { width: 44px; height: 44px; border-width: 4px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ── Spinner ── */
+  .spinner {
+    width: 28px; height: 28px; border-radius: 50%;
+    border: 3px solid rgba(255,255,255,.12);
+    border-top-color: var(--accent);
+    animation: spin .7s linear infinite;
+  }
+
+  /* Carousel */
+  #carousel {
+    height: 90px; background: #111; border-top: 1px solid var(--border);
+    display: flex; align-items: center; gap: 6px; padding: 6px 10px;
+    overflow-x: auto; flex-shrink: 0;
+  }
+  #carousel::-webkit-scrollbar { height: 4px; }
+  #carousel::-webkit-scrollbar-thumb { background: #444; border-radius: 2px; }
+  .c-thumb {
+    width: 70px; height: 70px; flex-shrink: 0; border-radius: 5px;
+    overflow: hidden; cursor: pointer; border: 2px solid transparent;
+    transition: border-color .15s; position: relative; background: var(--panel-bg);
+  }
+  .c-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .c-thumb.active { border-color: var(--accent); }
+  .c-thumb.marked { border-color: var(--marked); }
+  .c-thumb.marked.active { border-color: var(--accent); outline: 2px solid var(--marked); outline-offset: 1px; }
+  .c-thumb .c-dot { position: absolute; top: 2px; right: 2px; width: 12px; height: 12px; background: var(--marked); border-radius: 50%; display: none; }
+  .c-thumb.marked .c-dot { display: block; }
+
+  /* ── Modals ── */
+  .modal-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.75);
+    display: none; align-items: center; justify-content: center; z-index: 100;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: var(--panel-bg); border: 1px solid var(--border);
+    border-radius: 12px; padding: 28px 32px; max-width: 420px; width: 90%;
+  }
+  .modal h2 { font-size: 18px; margin-bottom: 10px; }
+  .modal p { font-size: 14px; color: var(--text-muted); margin-bottom: 22px; line-height: 1.5; }
+  .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+
+  /* ── Toast ── */
+  #toast {
+    position: fixed; bottom: 24px; left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: #333; color: #fff; padding: 10px 20px;
+    border-radius: 8px; font-size: 13px; opacity: 0;
+    transition: opacity .3s, transform .3s; pointer-events: none; z-index: 200;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<div id="topbar">
+  <h1>📷 Photo Review Tool</h1>
+  <div class="view-toggle">
+    <button id="btn-grid" class="active" onclick="setView('grid')">⊞ Grid</button>
+    <button id="btn-big" onclick="setView('big')">⬜ Detail</button>
+  </div>
+  <div class="spacer"></div>
+  <span id="marked-count"></span>
+  <button class="btn btn-ghost" id="btn-clear" onclick="clearAllMarks()" style="display:none">Clear marks</button>
+  <button class="btn btn-danger" id="btn-delete" onclick="openDeleteModal()" style="display:none">🗑 Delete marked</button>
+</div>
+
+<div id="layout">
+  <div id="sidebar">
+    <div id="sidebar-header">
+      <span>Folders</span>
+      <button id="folder-btn" onclick="openFolder()">+ Open</button>
+    </div>
+    <div id="tree"></div>
+  </div>
+  <div id="sidebar-resizer"></div>
+  <div id="main">
+    <div id="path-bar">No folder selected</div>
+    <div id="empty">
+      <div class="big-icon">🗂️</div>
+      <p>Open a folder to start browsing photos</p>
+      <button class="btn btn-primary" onclick="openFolder()">Select Folder</button>
+    </div>
+    <div id="grid-view">
+      <div id="grid-spacer"></div>
+      <div id="grid-canvas"></div>
+    </div>
+    <div id="big-view">
+      <div id="big-photo-area">
+        <span id="big-filename"></span>
+        <div id="big-spinner"><div class="spinner"></div></div>
+        <img id="big-img" src="" alt="" draggable="false">
+        <div id="big-nav">
+          <button class="nav-arrow" onclick="navigate(-1)">‹</button>
+          <button class="nav-arrow" onclick="navigate(1)">›</button>
+        </div>
+        <button id="big-mark-btn" class="unmarked" onclick="toggleMarkCurrent()">✓ Mark</button>
+      </div>
+      <div id="carousel"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Delete confirm modal -->
+<div id="modal-delete" class="modal-overlay">
+  <div class="modal">
+    <h2>Delete marked photos?</h2>
+    <p>This will permanently delete <strong id="del-count">0</strong> photo(s) from your disk. This cannot be undone.</p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeDeleteModal()">Cancel</button>
+      <button class="btn btn-danger" onclick="deleteMarked()">Delete</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+function invoke(...args) { return window.__TAURI__.core.invoke(...args); }
+
+// ── State ─────────────────────────────────────────────────────────
+let currentPhotos = [];      // [{name, path}]
+let thumbCache   = new Map(); // path → data-url (thumbnail)
+let fullCache    = new Map(); // path → data-url (full)
+let markedPaths  = new Set(); // path strings
+let currentIndex = 0;
+let currentView  = 'grid';
+let folderTree   = [];
+let _toastTimer;
+
+// ── Virtual grid state ────────────────────────────────────────────
+const THUMB_SIZE = 180;  // render size (CSS px)
+const GAP = 12;
+const PADDING = 16;
+const OVERSCAN_ROWS = 2; // extra rows to render above/below viewport
+let colCount = 0;
+let visibleCards = new Map(); // index → DOM element
+
+// ── Concurrency limiter ───────────────────────────────────────────
+class Semaphore {
+  constructor(max) { this._max = max; this._count = 0; this._queue = []; }
+  acquire() {
+    return new Promise(resolve => {
+      if (this._count < this._max) { this._count++; resolve(); }
+      else this._queue.push(resolve);
+    });
+  }
+  release() {
+    this._count--;
+    if (this._queue.length) { this._count++; this._queue.shift()(); }
+  }
+}
+const thumbSem = new Semaphore(6); // max 6 concurrent thumbnail fetches
+
+// ── Folder open ───────────────────────────────────────────────────
+async function openFolder() {
+  let selected;
+  try {
+    selected = await invoke('pick_folder');
+    console.log('pick_folder returned:', selected);
+  } catch(e) {
+    console.error('pick_folder error:', e);
+    toast('Error opening folder: ' + JSON.stringify(e));
+    return;
+  }
+  if (!selected) { console.log('No folder selected'); return; }
+  try {
+    folderTree = await invoke('list_directory', { root: selected });
+  } catch(e) { toast('Error reading folder: ' + e); return; }
+  renderTree();
+  if (folderTree.length > 0) await loadFolder(folderTree[0].path);
+}
+
+// ── Tree ──────────────────────────────────────────────────────────
+function renderTree() {
+  const el = document.getElementById('tree');
+  el.innerHTML = '';
+  for (const node of folderTree) {
+    const div = document.createElement('div');
+    div.className = 'tree-item tree-indent';
+    div.style.setProperty('--depth', node.depth);
+    div.dataset.path = node.path;
+    div.innerHTML = `
+      <span class="icon">${node.depth === 0 ? '📁' : '📂'}</span>
+      <span class="label">${node.name}</span>
+      ${node.photo_count > 0 ? `<span class="count">${node.photo_count}</span>` : ''}`;
+    div.onclick = () => loadFolder(node.path);
+    el.appendChild(div);
+  }
+}
+
+function setActiveTree(path) {
+  document.querySelectorAll('.tree-item').forEach(el =>
+    el.classList.toggle('active', el.dataset.path === path));
+}
+
+// ── Load folder ───────────────────────────────────────────────────
+async function loadFolder(path) {
+  setActiveTree(path);
+  document.getElementById('path-bar').textContent = path;
+  thumbCache.clear();
+  fullCache.clear();
+  visibleCards.clear();
+  document.getElementById('grid-canvas').innerHTML = '';
+  document.getElementById('carousel').dataset.photoCount = '';
+  markedPaths.clear();
+  updateMarkedUI();
+
+  try {
+    currentPhotos = await invoke('list_photos', { dir: path });
+  } catch(e) { toast('Error: ' + e); return; }
+  currentIndex = 0;
+
+  document.getElementById('empty').style.display = 'none';
+  if (currentPhotos.length === 0) {
+    showPanel('empty');
+    document.getElementById('empty').querySelector('p').textContent = 'No photos in this folder';
+    return;
+  }
+  if (currentView === 'grid') showGrid();
+  else await showBig(0);
+}
+
+// ── Panel switching ───────────────────────────────────────────────
+function showPanel(name) {
+  document.getElementById('empty').style.display = name === 'empty' ? 'flex' : 'none';
+  document.getElementById('grid-view').style.display = name === 'grid' ? 'block' : 'none';
+  document.getElementById('big-view').style.display = name === 'big' ? 'flex' : 'none';
+}
+
+function setView(v) {
+  currentView = v;
+  document.getElementById('btn-grid').classList.toggle('active', v === 'grid');
+  document.getElementById('btn-big').classList.toggle('active', v === 'big');
+  if (!currentPhotos.length) return;
+  if (v === 'grid') showGrid();
+  else showBig(currentIndex);
+}
+
+// ── Virtual grid ──────────────────────────────────────────────────
+let gridScrollRAF = null;
+
+function showGrid() {
+  showPanel('grid');
+  layoutGrid();
+}
+
+function layoutGrid() {
+  const gv = document.getElementById('grid-view');
+  const availW = gv.clientWidth - PADDING * 2;
+  const newCols = Math.max(1, Math.floor((availW + GAP) / (THUMB_SIZE + GAP)));
+  const cellW = Math.floor((availW - GAP * (newCols - 1)) / newCols);
+
+  // If layout changed, wipe all rendered cards so they get repositioned correctly
+  if (newCols !== colCount || cellW !== gv._cellW) {
+    visibleCards.clear();
+    document.getElementById('grid-canvas').innerHTML = '';
+  }
+  colCount = newCols;
+
+  const rows = Math.ceil(currentPhotos.length / colCount);
+  const totalH = rows * (cellW + GAP) - GAP + PADDING * 2;
+
+  document.getElementById('grid-spacer').style.height = totalH + 'px';
+
+  // Store cell dimensions for render
+  gv._cellW = cellW;
+  gv._colCount = colCount;
+
+  renderVisibleGrid();
+  updateMarkedUI();
+}
+
+function renderVisibleGrid() {
+  const gv = document.getElementById('grid-view');
+  const canvas = document.getElementById('grid-canvas');
+  const cellW = gv._cellW || THUMB_SIZE;
+  const cols = gv._colCount || colCount;
+  const scrollTop = gv.scrollTop;
+  const viewH = gv.clientHeight;
+
+  const rowH = cellW + GAP;
+  const firstRow = Math.max(0, Math.floor(scrollTop / rowH) - OVERSCAN_ROWS);
+  const lastRow = Math.min(
+    Math.ceil(currentPhotos.length / cols) - 1,
+    Math.floor((scrollTop + viewH) / rowH) + OVERSCAN_ROWS
+  );
+
+  const firstIdx = firstRow * cols;
+  const lastIdx = Math.min(currentPhotos.length - 1, (lastRow + 1) * cols - 1);
+
+  // Remove cards that scrolled out
+  for (const [idx, card] of visibleCards) {
+    if (idx < firstIdx || idx > lastIdx) {
+      card.remove();
+      visibleCards.delete(idx);
+    }
+  }
+
+  // Add cards coming into view
+  for (let i = firstIdx; i <= lastIdx; i++) {
+    if (visibleCards.has(i)) continue;
+    const photo = currentPhotos[i];
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const x = PADDING + col * (cellW + GAP);
+    const y = PADDING + row * (cellW + GAP);
+
+    const card = document.createElement('div');
+    card.className = 'thumb-card' + (markedPaths.has(photo.path) ? ' marked' : '');
+    card.dataset.index = i;
+    card.style.cssText = `left:${x}px;top:${y}px;width:${cellW}px;height:${cellW}px`;
+
+    const isHeic = /\.(heic|heif)$/i.test(photo.name);
+    card.innerHTML = `
+      <img alt="${photo.name}">
+      <div class="thumb-spinner"><div class="spinner"></div></div>
+      <div class="mark-badge">✓</div>
+      <button class="mark-btn">✓</button>
+      ${isHeic ? '<div class="heic-badge">HEIC</div>' : ''}`;
+
+    card.querySelector('img').onclick = () => { currentIndex = i; setView('big'); };
+    card.querySelector('.mark-btn').onclick = e => { e.stopPropagation(); toggleMark(i); };
+    canvas.appendChild(card);
+    visibleCards.set(i, card);
+
+    loadThumb(i, card);
+  }
+}
+
+function applyThumb(card, dataUrl) {
+  const img = card.querySelector('img');
+  if (!img) { card.classList.add('loaded'); return; }
+  img.onload = () => card.classList.add('loaded');
+  img.onerror = () => card.classList.add('loaded');
+  img.src = dataUrl;
+}
+
+async function loadThumb(index, card) {
+  const photo = currentPhotos[index];
+  if (thumbCache.has(photo.path)) {
+    applyThumb(card, thumbCache.get(photo.path));
+    return;
+  }
+  await thumbSem.acquire();
+  try {
+    if (!card.isConnected) return;
+    const dataUrl = await invoke('get_thumbnail', { path: photo.path, size: 360 });
+    thumbCache.set(photo.path, dataUrl);
+    applyThumb(card, dataUrl);
+  } catch(e) {
+    card.classList.add('loaded');
+  } finally {
+    thumbSem.release();
+  }
+}
+
+// Grid scroll handler — debounced via rAF
+document.getElementById('grid-view').addEventListener('scroll', () => {
+  if (gridScrollRAF) return;
+  gridScrollRAF = requestAnimationFrame(() => {
+    gridScrollRAF = null;
+    renderVisibleGrid();
+  });
+});
+
+// Re-layout on resize
+new ResizeObserver(() => {
+  if (currentView === 'grid' && currentPhotos.length) layoutGrid();
+}).observe(document.getElementById('grid-view'));
+
+// ── Marks ─────────────────────────────────────────────────────────
+function toggleMark(index) {
+  const photo = currentPhotos[index];
+  if (markedPaths.has(photo.path)) markedPaths.delete(photo.path);
+  else markedPaths.add(photo.path);
+  const card = visibleCards.get(index);
+  if (card) card.classList.toggle('marked', markedPaths.has(photo.path));
+  updateMarkedUI();
+}
+
+function toggleMarkCurrent() {
+  toggleMark(currentIndex);
+  updateBigMarkBtn();
+  updateCarouselThumb(currentIndex);
+}
+
+function clearAllMarks() {
+  markedPaths.clear();
+  visibleCards.forEach(card => card.classList.remove('marked'));
+  updateBigMarkBtn();
+  document.querySelectorAll('.c-thumb').forEach(el => el.classList.remove('marked'));
+  updateMarkedUI();
+}
+
+function updateMarkedUI() {
+  const n = markedPaths.size;
+  const countEl = document.getElementById('marked-count');
+  const delBtn = document.getElementById('btn-delete');
+  const clrBtn = document.getElementById('btn-clear');
+  if (n > 0) {
+    countEl.style.display = 'inline';
+    countEl.textContent = `${n} marked`;
+    delBtn.style.display = 'inline-block';
+    clrBtn.style.display = 'inline-block';
+  } else {
+    countEl.style.display = 'none';
+    delBtn.style.display = 'none';
+    clrBtn.style.display = 'none';
+  }
+}
+
+// ── Big view ──────────────────────────────────────────────────────
+async function showBig(index) {
+  showPanel('big');
+  currentIndex = index;
+  const photo = currentPhotos[index];
+  document.getElementById('big-filename').textContent = photo.name;
+
+  const img = document.getElementById('big-img');
+  const spinner = document.getElementById('big-spinner');
+  img.style.opacity = '0';
+  spinner.style.display = 'block';
+
+  try {
+    let dataUrl;
+    if (fullCache.has(photo.path)) {
+      dataUrl = fullCache.get(photo.path);
+    } else {
+      dataUrl = await invoke('get_full_image', { path: photo.path });
+      fullCache.set(photo.path, dataUrl);
+      // Keep full cache small — evict oldest if over 12 entries
+      if (fullCache.size > 12) {
+        fullCache.delete(fullCache.keys().next().value);
+      }
+    }
+    await new Promise((resolve) => {
+      img.onload = resolve;
+      img.onerror = resolve;
+      img.src = dataUrl;
+    });
+    img.style.opacity = '1';
+    spinner.style.display = 'none';
+  } catch(e) {
+    spinner.style.display = 'none';
+    toast('Failed to load image');
+  }
+
+  updateBigMarkBtn();
+  renderCarousel(index);
+
+  // Prefetch adjacent images
+  prefetchAdjacent(index);
+}
+
+function prefetchAdjacent(index) {
+  [-1, 1, -2, 2].forEach(offset => {
+    const i = index + offset;
+    if (i >= 0 && i < currentPhotos.length && !fullCache.has(currentPhotos[i].path)) {
+      invoke('get_full_image', { path: currentPhotos[i].path })
+        .then(url => {
+          fullCache.set(currentPhotos[i].path, url);
+          if (fullCache.size > 12) fullCache.delete(fullCache.keys().next().value);
+        }).catch(() => {});
+    }
+  });
+}
+
+function updateBigMarkBtn() {
+  if (!currentPhotos.length) return;
+  const btn = document.getElementById('big-mark-btn');
+  const marked = markedPaths.has(currentPhotos[currentIndex].path);
+  btn.className = marked ? 'is-marked' : 'unmarked';
+  btn.textContent = marked ? '✓ Marked' : '✓ Mark';
+}
+
+async function navigate(dir) {
+  const next = currentIndex + dir;
+  if (next < 0 || next >= currentPhotos.length) return;
+  await showBig(next);
+}
+
+document.addEventListener('keydown', async e => {
+  if (currentView !== 'big' || !currentPhotos.length) return;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); await navigate(1); }
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); await navigate(-1); }
+  if (e.key === 'm' || e.key === 'M') toggleMarkCurrent();
+});
+
+// ── Carousel ──────────────────────────────────────────────────────
+function renderCarousel(activeIndex) {
+  const carousel = document.getElementById('carousel');
+  // Full rebuild only when photos change
+  if (carousel.dataset.photoCount !== String(currentPhotos.length)) {
+    carousel.innerHTML = '';
+    carousel.dataset.photoCount = currentPhotos.length;
+    currentPhotos.forEach((photo, i) => {
+      const div = document.createElement('div');
+      div.className = 'c-thumb' + (markedPaths.has(photo.path) ? ' marked' : '');
+      div.dataset.index = i;
+      div.innerHTML = `<img alt="${photo.name}"><div class="c-dot"></div>`;
+      div.querySelector('img').onclick = () => showBig(i);
+      carousel.appendChild(div);
+    });
+    // Lazy load carousel thumbnails with IntersectionObserver
+    const obs = new IntersectionObserver(async entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const img = entry.target;
+        const i = parseInt(img.closest('.c-thumb').dataset.index);
+        obs.unobserve(img);
+        if (thumbCache.has(currentPhotos[i].path)) {
+          img.src = thumbCache.get(currentPhotos[i].path);
+        } else {
+          await thumbSem.acquire();
+          try {
+            const url = await invoke('get_thumbnail', { path: currentPhotos[i].path, size: 140 });
+            thumbCache.set(currentPhotos[i].path, url);
+            img.src = url;
+          } catch {}
+          finally { thumbSem.release(); }
+        }
+      }
+    }, { root: carousel, rootMargin: '200px' });
+    carousel.querySelectorAll('img').forEach(img => obs.observe(img));
+  }
+
+  carousel.querySelectorAll('.c-thumb').forEach(el => {
+    const i = parseInt(el.dataset.index);
+    el.classList.toggle('active', i === activeIndex);
+    el.classList.toggle('marked', markedPaths.has(currentPhotos[i].path));
+  });
+  const active = carousel.querySelector(`.c-thumb[data-index="${activeIndex}"]`);
+  if (active) active.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+}
+
+function updateCarouselThumb(index) {
+  const el = carousel.querySelector(`.c-thumb[data-index="${index}"]`);
+  if (el) el.classList.toggle('marked', markedPaths.has(currentPhotos[index].path));
+}
+
+// ── Delete ────────────────────────────────────────────────────────
+function openDeleteModal() {
+  document.getElementById('del-count').textContent = markedPaths.size;
+  document.getElementById('modal-delete').classList.add('open');
+}
+function closeDeleteModal() {
+  document.getElementById('modal-delete').classList.remove('open');
+}
+
+async function deleteMarked() {
+  closeDeleteModal();
+  const paths = [...markedPaths];
+  try {
+    const result = await invoke('delete_files', { paths });
+    if (result.deleted > 0) {
+      markedPaths.clear();
+      currentPhotos = currentPhotos.filter(p => !paths.includes(p.path));
+      paths.forEach(p => { thumbCache.delete(p); fullCache.delete(p); });
+      toast(`Deleted ${result.deleted} photo${result.deleted > 1 ? 's' : ''}.`);
+      updateMarkedUI();
+      visibleCards.clear();
+      document.getElementById('grid-canvas').innerHTML = '';
+      document.getElementById('carousel').dataset.photoCount = '';
+      if (currentPhotos.length === 0) {
+        showPanel('empty');
+      } else {
+        currentIndex = Math.min(currentIndex, currentPhotos.length - 1);
+        if (currentView === 'grid') showGrid();
+        else await showBig(currentIndex);
+      }
+      // Refresh tree counts
+      if (folderTree.length > 0) {
+        const root = folderTree[0].path;
+        folderTree = await invoke('list_directory', { root });
+        renderTree();
+      }
+    }
+    if (result.failed.length > 0) toast(`Failed to delete ${result.failed.length} file(s).`);
+  } catch(e) { toast('Delete error: ' + e); }
+}
+
+// ── Sidebar resize ────────────────────────────────────────────────
+(function() {
+  const resizer = document.getElementById('sidebar-resizer');
+  const sidebar = document.getElementById('sidebar');
+  let startX, startW;
+  resizer.addEventListener('mousedown', e => {
+    startX = e.clientX; startW = sidebar.getBoundingClientRect().width;
+    resizer.classList.add('dragging');
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    const onMove = e => {
+      sidebar.style.width = Math.min(Math.max(startW + e.clientX - startX, 140), 480) + 'px';
+    };
+    const onUp = () => {
+      resizer.classList.remove('dragging');
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      if (currentView === 'grid' && currentPhotos.length) layoutGrid();
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  });
+})();
+
+// ── Toast ─────────────────────────────────────────────────────────
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
+}
+</script>
+</body>
+</html>

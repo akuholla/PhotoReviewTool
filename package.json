@@ -1,0 +1,9 @@
+{
+  "name": "photo-review-tool",
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "cargo tauri dev",
+    "build": "cargo tauri build",
+    "check": "cargo check --manifest-path src-tauri/Cargo.toml"
+  }
+}
